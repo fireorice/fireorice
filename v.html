@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Stimm ab – Fire or Ice</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main{padding-top:20px}
+  .meta{color:var(--muted);font-size:15px;margin:0 0 14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid.one{grid-template-columns:1fr}
+  .opt{position:relative;border:0;padding:0;background:var(--card);border-radius:16px;overflow:hidden;cursor:pointer;
+       box-shadow:0 1px 3px rgba(0,0,0,.08);text-align:left;font:inherit;color:inherit}
+  .opt img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:#ddd}
+  .grid.one .opt img{aspect-ratio:4/3}
+  .opt .cap{padding:8px 10px;font-size:14px;color:var(--muted)}
+  .opt.picked{outline:4px solid var(--fire);outline-offset:-4px}
+  .badge{position:absolute;left:8px;bottom:8px;background:rgba(255,255,255,.85);color:#1d1512;font-weight:800;
+         padding:4px 10px;border-radius:999px;font-size:15px}
+  .num{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.55);color:#fff;font-weight:800;width:26px;height:26px;
+       border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px}
+  .price{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.9);color:#1d1512;font-weight:900;
+         padding:6px 14px;border-radius:999px;font-size:20px}
+  .choices{display:flex;gap:10px;margin-top:10px}
+  .choice{flex:1;border:0;border-radius:14px;padding:14px 8px;font:700 17px/1.2 inherit;cursor:pointer}
+  .choice.buy{background:rgba(255,61,31,.12);color:var(--fire)}
+  .choice.skip{background:rgba(46,107,255,.12);color:var(--ice)}
+  .choice.picked.buy{background:var(--fire);color:#fff}
+  .choice.picked.skip{background:var(--ice);color:#fff}
+  .choice small{display:block;font-weight:800;margin-top:4px}
+  input[type=text]{width:100%;font:inherit;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(127,127,127,.3);
+       background:var(--card);color:var(--ink);margin:14px 0 4px}
+  .send{width:100%;border:0;font:800 18px/1 inherit;color:#fff;padding:16px;border-radius:16px;margin-top:10px;cursor:pointer;
+       background:linear-gradient(135deg,var(--fire2),var(--fire))}
+  .send:disabled{opacity:.4;cursor:default}
+  .msg{margin-top:12px;font-weight:600}
+  .msg.err{color:#d0021b}
+  .cta{background:linear-gradient(135deg,var(--fire2),var(--fire));color:#fff;border-radius:22px;padding:20px;margin-top:28px}
+  .cta p{color:#fff;margin:0 0 10px}
+  .cta a{display:inline-block;background:#fff;color:var(--fire);font-weight:800;text-decoration:none;padding:10px 18px;border-radius:999px}
+  .sos{color:#e8334f;font-weight:800}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+  <a class="logo" href="index.html"><span class="f">FIRE</span><span class="o">or</span><span class="i">ICE</span></a>
+
+  <div id="loading" class="meta">Lade Umfrage …</div>
+  <div id="error" class="card hidden"></div>
+
+  <section id="poll" class="hidden">
+    <h1 id="question"></h1>
+    <p class="meta" id="meta"></p>
+    <div id="options"></div>
+    <div id="voteArea">
+      <input type="text" id="name" maxlength="24" placeholder="Dein Name (optional), damit man weiß, wer abgestimmt hat" autocomplete="given-name">
+      <button class="send" id="send" disabled>Abstimmen</button>
+      <p class="small">Du brauchst keine App und keinen Account. Gespeichert wird nur deine Stimme und – falls du ihn einträgst – dein Vorname.</p>
+    </div>
+    <p class="msg" id="msg"></p>
+  </section>
+
+  <div class="cta">
+    <p><strong>Selbst unentschlossen?</strong><br>Mit Fire or Ice fragst du deine Freunde in Sekunden: Outfit, Deko, Geschenk – oder ob du etwas wirklich kaufen solltest.</p>
+    <a id="getApp" href="index.html">Fire or Ice holen</a>
+  </div>
+
+  <nav>
+    <a href="index.html">Start</a>
+    <a href="nutzungsbedingungen.html">Nutzungsbedingungen</a>
+    <a href="datenschutz.html">Datenschutz</a>
+    <a href="impressum.html">Impressum</a>
+    <a href="mailto:fireorice@posteo.com?subject=Umfrage%20melden">Umfrage melden</a>
+  </nav>
+</main>
+
+<script>
+(() => {
+  // Öffentliche Projektdaten (derselbe öffentliche Schlüssel wie in der App – kein Geheimnis)
+  const URL_BASE = "https://jtbiutolwszqjghanwpb.supabase.co";
+  const KEY = "sb_publishable_uxu3gaO48Z_IzuV_OlhsSw_6b8g6MEh";
+  const INVITE = "https://testflight.apple.com/join/sUY9X9qp";
+
+  const $ = (id) => document.getElementById(id);
+  $("getApp").href = INVITE;
+
+  const token = (new URLSearchParams(location.search).get("t") || "").replace(/[^a-f0-9]/g, "");
+  let poll = null, pick = null, voted = false;
+
+  // Ein Browser = eine Stimme: zufällige Kennung im Browser speichern
+  let voter = localStorage.getItem("foi_voter");
+  if (!voter) {
+    voter = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("foi_voter", voter);
+  }
+  const savedPick = localStorage.getItem("foi_pick_" + token);
+  if (savedPick !== null) { pick = Number(savedPick); voted = true; }
+  $("name").value = localStorage.getItem("foi_name") || "";
+
+  async function rpc(fn, body) {
+    const res = await fetch(`${URL_BASE}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: { "apikey": KEY, "Authorization": `Bearer ${KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) throw new Error((data && (data.message || data.hint)) || "Fehler " + res.status);
+    return data;
+  }
+
+  const img = (path) => `${URL_BASE}/storage/v1/object/public/photos/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const euro = (v) => Number(v).toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: Number(v) % 1 ? 2 : 0 });
+  const isOpen = () => poll && new Date(poll.ends_at) > new Date();
+
+  function remaining() {
+    const s = Math.max(0, Math.floor((new Date(poll.ends_at) - new Date()) / 1000));
+    if (s >= 172800) return `noch ${Math.floor(s / 86400)} Tage`;
+    if (s >= 3600) return `noch ${Math.floor(s / 3600)} Std`;
+    return `noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} Min`;
+  }
+
+  function pct(i) {
+    return poll.total ? Math.round((poll.counts[i] || 0) / poll.total * 100) : 0;
+  }
+
+  function renderMeta() {
+    const who = poll.creator_name || "Jemand";
+    const state = isOpen() ? remaining() : "beendet";
+    $("meta").innerHTML = "";
+    if (poll.is_sos) { const s = document.createElement("span"); s.className = "sos"; s.textContent = "Umkleide-SOS · "; $("meta").append(s); }
+    $("meta").append(`${who} fragt dich · ${state} · ${poll.total} ${poll.total === 1 ? "Stimme" : "Stimmen"}`);
+  }
+
+  let wasOpen = true;
+  function render() {
+    const showResults = voted || !isOpen();
+    wasOpen = isOpen();
+    $("question").textContent = poll.question;
+    renderMeta();
+
+    const box = $("options");
+    box.innerHTML = "";
+    if (poll.is_purchase) {
+      const wrap = document.createElement("div");
+      wrap.className = "grid one";
+      const card = document.createElement("div");
+      card.className = "opt";
+      card.style.cursor = "default";
+      const im = document.createElement("img");
+      im.src = img(poll.image_paths[0]); im.alt = poll.question; im.loading = "lazy";
+      const pr = document.createElement("span");
+      pr.className = "price"; pr.textContent = euro(poll.price);
+      card.append(im, pr);
+      wrap.append(card);
+      const row = document.createElement("div");
+      row.className = "choices";
+      [["buy", "🔥 Kaufen", 0], ["skip", "❄️ Liegen lassen", 1]].forEach(([cls, label, i]) => {
+        const b = document.createElement("button");
+        b.className = `choice ${cls}` + (pick === i ? " picked" : "");
+        b.textContent = label;
+        if (showResults) { const sm = document.createElement("small"); sm.textContent = pct(i) + " %"; b.append(sm); }
+        b.disabled = !isOpen();
+        b.onclick = () => choose(i);
+        row.append(b);
+      });
+      box.append(wrap, row);
+    } else {
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      poll.image_paths.forEach((path, i) => {
+        const b = document.createElement("button");
+        b.className = "opt" + (pick === i ? " picked" : "");
+        b.disabled = !isOpen();
+        b.onclick = () => choose(i);
+        const im = document.createElement("img");
+        im.src = img(path); im.alt = "Bild " + (i + 1); im.loading = "lazy";
+        const n = document.createElement("span");
+        n.className = "num"; n.textContent = i + 1;
+        b.append(im, n);
+        if (showResults) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = pct(i) + " %"; b.append(bd); }
+        const cap = (poll.captions || [])[i];
+        if (cap) { const c = document.createElement("div"); c.className = "cap"; c.textContent = cap; b.append(c); }
+        grid.append(b);
+      });
+      box.append(grid);
+    }
+
+    $("voteArea").classList.toggle("hidden", !isOpen());
+    $("send").disabled = pick === null;
+    $("send").textContent = voted ? "Stimme ändern" : "Abstimmen";
+    if (!isOpen()) setMsg(poll.total ? "Die Umfrage ist beendet. Das ist das Ergebnis." : "Die Umfrage ist beendet.");
+  }
+
+  function choose(i) {
+    if (!isOpen()) return;
+    pick = i;
+    render();
+  }
+
+  function setMsg(text, err = false) {
+    $("msg").textContent = text;
+    $("msg").className = "msg" + (err ? " err" : "");
+  }
+
+  async function load() {
+    const rows = await rpc("web_poll", { t: token });
+    if (!rows || !rows.length) throw new Error("not_found");
+    poll = rows[0];
+  }
+
+  $("send").onclick = async () => {
+    if (pick === null) return;
+    $("send").disabled = true;
+    const name = $("name").value.trim();
+    try {
+      await rpc("web_vote", { t: token, voter, pick, name: name || null });
+      localStorage.setItem("foi_pick_" + token, String(pick));
+      if (name) localStorage.setItem("foi_name", name);
+      voted = true;
+      await load();
+      render();
+      setMsg("Danke! Deine Stimme ist angekommen.");
+    } catch (e) {
+      const m = String(e.message || e);
+      setMsg(m.includes("poll_closed") ? "Die Umfrage ist leider schon beendet."
+        : m.includes("blocked_word") ? "Dieser Name ist nicht erlaubt."
+        : m.includes("too_many") ? "Bei dieser Umfrage sind schon sehr viele Stimmen eingegangen."
+        : "Das hat nicht geklappt. Bitte versuch es gleich noch einmal.", true);
+      render();
+    }
+  };
+
+  (async () => {
+    try {
+      if (token.length !== 32) throw new Error("not_found");
+      await load();
+      $("loading").classList.add("hidden");
+      $("poll").classList.remove("hidden");
+      document.title = poll.question + " – Fire or Ice";
+      render();
+      // Jede Sekunde nur die Zeitangabe; beim Ablaufen einmal alles neu (Ergebnis zeigen)
+      setInterval(() => { if (wasOpen && !isOpen()) render(); else renderMeta(); }, 1000);
+      setInterval(async () => { try { await load(); render(); } catch {} }, 15000);
+    } catch (e) {
+      $("loading").classList.add("hidden");
+      $("error").classList.remove("hidden");
+      $("error").textContent = "Diese Umfrage gibt es nicht (mehr). Vielleicht wurde sie gelöscht oder der Link ist unvollständig.";
+    }
+  })();
+})();
+</script>
+</body>
+</html>
